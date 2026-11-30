@@ -3622,6 +3622,17 @@ def _run_schema_migrations(conn, cursor, pk_auto, blob_type):
                 if hasattr(conn, "rollback"):
                     conn.rollback()
 
+    # 8. Repair & auto-bind sequences for all tables with serial 'id' in PostgreSQL
+    for _seq_tbl in [
+        "traceability_forms",
+        "activities",
+        "guest_lectures",
+        "industry_visits",
+        "recruitment_drives",
+        "monthly_activity_plans"
+    ]:
+        _repair_null_ids_for_table(conn, cursor, _seq_tbl)
+
     conn.commit()
 
 
@@ -4131,20 +4142,26 @@ elif choice == "📅 Monthly Activity Plan":
         save_plan_col, print_col, excel_col = st.columns(3)
         with save_plan_col:
             if st.button("💾 Save Plan to Archive"):
-                cursor.execute("""
-                    INSERT INTO monthly_activity_plans (
-                        month_year, lec_electrical, lec_mechanical, lec_civil, lec_food,
-                        lec_instrument, lec_autofarm, lec_textile, lec_bsc, lec_shortcourses,
-                        guest_lectures_expected, industrial_visits_expected, recruitment_drives_expected,
-                        budget_breakdown, total_budget
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, (
-                    plan_month, lec_elec, lec_mech, lec_civil, lec_food,
-                    lec_inst, lec_auto, lec_tex, lec_bsc, lec_short,
-                    exp_spk, exp_vis, exp_dri, b_breakdown, b_total
-                ))
-                conn.commit()
-                st.success(f"Monthly Plan for '{plan_month}' save ho gaya!")
+                try:
+                    _repair_null_ids_for_table(conn, cursor, "monthly_activity_plans")
+                    cursor.execute("""
+                        INSERT INTO monthly_activity_plans (
+                            month_year, lec_electrical, lec_mechanical, lec_civil, lec_food,
+                            lec_instrument, lec_autofarm, lec_textile, lec_bsc, lec_shortcourses,
+                            guest_lectures_expected, industrial_visits_expected, recruitment_drives_expected,
+                            budget_breakdown, total_budget
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """, (
+                        plan_month, lec_elec, lec_mech, lec_civil, lec_food,
+                        lec_inst, lec_auto, lec_tex, lec_bsc, lec_short,
+                        exp_spk, exp_vis, exp_dri, b_breakdown, b_total
+                    ))
+                    conn.commit()
+                    st.success(f"Monthly Plan for '{plan_month}' save ho gaya!")
+                except Exception as e_plan:
+                    if hasattr(conn, "rollback"):
+                        conn.rollback()
+                    st.error(f"❌ Monthly Plan save karne mein error aaya: {e_plan}")
 
         with print_col:
             plan_html = render_monthly_plan_html(plan_dict)
